@@ -1,0 +1,307 @@
+/**
+ * Sparring Match Server Actions
+ */
+
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+import { requireAuth } from "@/lib/auth/session";
+import { sendEmail } from "@/lib/email/client";
+import { sparringRequestEmail } from "@/lib/email/templates";
+import { logServerActionError } from "@/lib/logger";
+import {
+  createSparringMatchSchema,
+  type CreateSparringMatchInput,
+} from "@/lib/validations/workout";
+
+export async function proposeSparringMatch(data: CreateSparringMatchInput) {
+  const session = await requireAuth();
+  const validated = createSparringMatchSchema.parse(data);
+  const supabase = await createClient();
+
+  const { data: matchData, error } = await supabase
+    .from("sparring_matches")
+    .insert({
+      organization_id: session.user.organizationId,
+      member_1_id: session.user.id,
+      member_2_id: validated.member2Id,
+      scheduled_at: validated.scheduledAt,
+      duration_minutes: validated.durationMinutes,
+      rounds: validated.rounds,
+      round_duration_minutes: validated.roundDurationMinutes,
+      is_light_sparring: validated.isLightSparring,
+      notes: validated.notes,
+      status: "proposed",
+      proposed_by: session.user.id,
+    })
+    .select()
+    .single();
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  // Fetch member_2 details for notification
+  const { data: member2, error: member2Error } = await supabase
+    .from("users")
+    .select(
+      `
+      id,
+      email,
+      full_name,
+      member_profiles (
+        experience_level,
+        weight_class
+      )
+    `
+    )
+    .eq("id", validated.member2Id)
+    .single();
+
+  if (!member2Error && member2) {
+    // Get requester's profile details
+    const { data: requesterProfile } = await supabase
+      .from("member_profiles")
+      .select("experience_level, weight_class")
+      .eq("user_id", session.user.id)
+      .single();
+
+    // Send sparring request notification
+    try {
+      await sendEmail({
+        to: member2.email,
+        subject: `New Sparring Request from ${session.user.fullName}`,
+        html: sparringRequestEmail({
+          recipientName: member2.full_name,
+          requesterName: session.user.fullName,
+          requesterExperience:
+            requesterProfile?.experience_level || "Not specified",
+          requesterWeightClass:
+            requesterProfile?.weight_class || "Not specified",
+          preferredDate: new Date(validated.scheduledAt).toLocaleDateString(
+            "en-US",
+            {
+              weekday: "long",
+              year: "numeric",
+              month: "long",
+              day: "numeric",
+            }
+          ),
+          notes: validated.notes || "",
+          viewUrl: `${process.env.NEXT_PUBLIC_APP_URL}/${session.organization.slug}/sparring`,
+          gymName: session.organization.name,
+        }),
+      });
+    } catch (emailError) {
+      // Log error but don't fail the entire operation
+      logServerActionError(emailError, "proposeSparringMatch:sendNotification", session.user.id, {
+        member2Id: validated.member2Id,
+        organizationId: session.user.organizationId,
+      });
+    }
+  }
+
+  revalidatePath(`/${session.organization.slug}/sparring`);
+  return { success: true, data: matchData };
+}
+
+export async function acceptSparringMatch(matchId: string) {
+  const session = await requireAuth();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("sparring_matches")
+    .update({
+      status: "confirmed",
+      confirmed_at: new Date().toISOString(),
+    })
+    .eq("id", matchId)
+    .or(`member_1_id.eq.${session.user.id},member_2_id.eq.${session.user.id}`);
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  revalidatePath(`/${session.organization.slug}/sparring`);
+  return { success: true };
+}
+
+export async function declineSparringMatch(matchId: string, reason?: string) {
+  const session = await requireAuth();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("sparring_matches")
+    .update({
+      status: "canceled",
+      canceled_at: new Date().toISOString(),
+      cancellation_reason: reason,
+    })
+    .eq("id", matchId)
+    .or(`member_1_id.eq.${session.user.id},member_2_id.eq.${session.user.id}`);
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  revalidatePath(`/${session.organization.slug}/sparring`);
+  return { success: true };
+}
+
+export async function completeSparringMatch(
+  matchId: string,
+  feedback: string
+) {
+  const session = await requireAuth();
+  const supabase = await createClient();
+
+  // Get the match to determine which feedback field to update
+  const { data: match, error: fetchError } = await supabase
+    .from("sparring_matches")
+    .select("member_1_id, member_2_id")
+    .eq("id", matchId)
+    .single();
+
+  if (fetchError || !match) {
+    return { error: "Match not found" };
+  }
+
+  const updateData: {
+    status?: string;
+    completed_at?: string;
+    member_1_feedback?: string;
+    member_2_feedback?: string;
+  } = {
+    status: "completed",
+    completed_at: new Date().toISOString(),
+  };
+
+  if (match.member_1_id === session.user.id) {
+    updateData.member_1_feedback = feedback;
+  } else {
+    updateData.member_2_feedback = feedback;
+  }
+
+  const { error } = await supabase
+    .from("sparring_matches")
+    .update(updateData)
+    .eq("id", matchId);
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  revalidatePath(`/${session.organization.slug}/sparring`);
+  return { success: true };
+}
+
+export async function cancelSparringMatch(matchId: string, reason: string) {
+  const session = await requireAuth();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("sparring_matches")
+    .update({
+      status: "canceled",
+      canceled_at: new Date().toISOString(),
+      cancellation_reason: reason,
+    })
+    .eq("id", matchId)
+    .or(`member_1_id.eq.${session.user.id},member_2_id.eq.${session.user.id}`);
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  revalidatePath(`/${session.organization.slug}/sparring`);
+  return { success: true };
+}
+
+export async function getSparringMatches(status?: string) {
+  const session = await requireAuth();
+  const supabase = await createClient();
+
+  let query = supabase
+    .from("sparring_matches")
+    .select(
+      `
+      *,
+      member_1:users!sparring_matches_member_1_id_fkey (
+        id,
+        full_name,
+        avatar_url,
+        member_profiles (
+          experience_level,
+          weight_class
+        )
+      ),
+      member_2:users!sparring_matches_member_2_id_fkey (
+        id,
+        full_name,
+        avatar_url,
+        member_profiles (
+          experience_level,
+          weight_class
+        )
+      )
+    `
+    )
+    .eq("organization_id", session.user.organizationId)
+    .or(`member_1_id.eq.${session.user.id},member_2_id.eq.${session.user.id}`);
+
+  if (status) {
+    query = query.eq("status", status);
+  }
+
+  const { data, error } = await query.order("scheduled_at", {
+    ascending: false,
+  });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  return { success: true, data };
+}
+
+export async function getAvailableSparringPartners(
+  experienceLevel?: string,
+  weightClass?: string
+) {
+  const session = await requireAuth();
+  const supabase = await createClient();
+
+  let query = supabase
+    .from("member_profiles")
+    .select(
+      `
+      *,
+      users (
+        id,
+        full_name,
+        avatar_url,
+        role
+      )
+    `
+    )
+    .eq("organization_id", session.user.organizationId)
+    .eq("looking_for_sparring", true)
+    .neq("user_id", session.user.id); // Exclude self
+
+  if (experienceLevel) {
+    query = query.eq("experience_level", experienceLevel);
+  }
+
+  if (weightClass) {
+    query = query.eq("weight_class", weightClass);
+  }
+
+  const { data, error } = await query;
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  return { success: true, data };
+}

@@ -1,0 +1,223 @@
+/**
+ * Attendance Tracking Server Actions
+ */
+
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+import { requireRole } from "@/lib/auth/session";
+
+export async function checkInMember(
+  userId: string,
+  classInstanceId?: string,
+  method: string = "manual"
+) {
+  const session = await requireRole(["owner", "coach"]);
+  const supabase = await createClient();
+
+  const { data, error } = await (supabase
+    .from("attendance") as any)
+    .insert({
+      user_id: userId,
+      organization_id: session.user.organizationId,
+      class_instance_id: classInstanceId,
+      check_in_time: new Date().toISOString(),
+      method,
+    })
+    .select()
+    .single();
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  // If this is for a class, update booking status
+  if (classInstanceId) {
+    await (supabase
+      .from("bookings") as any)
+      .update({
+        status: "attended",
+        checked_in_at: new Date().toISOString(),
+      })
+      .eq("user_id", userId)
+      .eq("class_instance_id", classInstanceId)
+      .eq("status", "confirmed");
+  }
+
+  revalidatePath(`/${session.organization.slug}/attendance`);
+  return { success: true, data };
+}
+
+export async function checkOutMember(attendanceId: string) {
+  const session = await requireRole(["owner", "coach"]);
+  const supabase = await createClient();
+
+  const { error } = await (supabase
+    .from("attendance") as any)
+    .update({
+      check_out_time: new Date().toISOString(),
+    })
+    .eq("id", attendanceId)
+    .eq("organization_id", session.user.organizationId);
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  revalidatePath(`/${session.organization.slug}/attendance`);
+  return { success: true };
+}
+
+export async function bulkCheckIn(
+  userIds: string[],
+  classInstanceId?: string,
+  method: string = "manual"
+) {
+  const session = await requireRole(["owner", "coach"]);
+  const supabase = await createClient();
+
+  const attendanceRecords = userIds.map((userId) => ({
+    user_id: userId,
+    organization_id: session.user.organizationId,
+    class_instance_id: classInstanceId,
+    check_in_time: new Date().toISOString(),
+    method,
+  }));
+
+  const { error } = await (supabase.from("attendance") as any).insert(attendanceRecords);
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  // Update booking statuses if for a class
+  if (classInstanceId) {
+    await (supabase
+      .from("bookings") as any)
+      .update({
+        status: "attended",
+        checked_in_at: new Date().toISOString(),
+      })
+      .in("user_id", userIds)
+      .eq("class_instance_id", classInstanceId)
+      .eq("status", "confirmed");
+  }
+
+  revalidatePath(`/${session.organization.slug}/attendance`);
+  return { success: true };
+}
+
+export async function getAttendanceHistory(
+  userId: string,
+  limit: number = 30
+) {
+  const session = await requireRole(["owner", "coach", "member"]);
+  const supabase = await createClient();
+
+  // Members can only view their own history
+  if (session.user.role === "member" && userId !== session.user.id) {
+    return { error: "Unauthorized" };
+  }
+
+  const { data, error } = await supabase
+    .from("attendance")
+    .select(
+      `
+      id,
+      check_in_time,
+      check_out_time,
+      method,
+      class_instances (
+        id,
+        classes (
+          title,
+          class_type
+        )
+      )
+    `
+    )
+    .eq("user_id", userId)
+    .order("check_in_time", { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  return { success: true, data };
+}
+
+export async function markAttendanceFromBooking(classInstanceId: string) {
+  const session = await requireRole(["owner", "coach"]);
+  const supabase = await createClient();
+
+  // Get all confirmed bookings for this class
+  const { data: bookings, error: bookingsError } = await (supabase
+    .from("bookings") as any)
+    .select("user_id")
+    .eq("class_instance_id", classInstanceId)
+    .eq("status", "confirmed");
+
+  if (bookingsError || !bookings) {
+    return { error: "Failed to fetch bookings" };
+  }
+
+  // Create attendance records
+  const attendanceRecords = bookings.map((booking: any) => ({
+    user_id: booking.user_id,
+    organization_id: session.user.organizationId,
+    class_instance_id: classInstanceId,
+    check_in_time: new Date().toISOString(),
+    method: "manual",
+  }));
+
+  const { error: attendanceError } = await (supabase
+    .from("attendance") as any)
+    .insert(attendanceRecords);
+
+  if (attendanceError) {
+    return { error: attendanceError.message };
+  }
+
+  // Update all bookings to attended
+  await (supabase
+    .from("bookings") as any)
+    .update({
+      status: "attended",
+      checked_in_at: new Date().toISOString(),
+    })
+    .eq("class_instance_id", classInstanceId)
+    .eq("status", "confirmed");
+
+  revalidatePath(`/${session.organization.slug}/attendance`);
+  return { success: true };
+}
+
+export async function getActiveCheckIns() {
+  const session = await requireRole(["owner", "coach"]);
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("attendance")
+    .select(
+      `
+      id,
+      check_in_time,
+      users (
+        id,
+        full_name,
+        avatar_url
+      )
+    `
+    )
+    .eq("organization_id", session.user.organizationId)
+    .is("check_out_time", null)
+    .order("check_in_time", { ascending: false });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  return { success: true, data };
+}

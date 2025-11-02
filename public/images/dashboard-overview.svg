@@ -1,0 +1,31 @@
+<svg width="960" height="720" viewBox="0 0 960 720" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect width="960" height="720" rx="28" fill="#101012"/>
+<rect x="48" y="60" width="864" height="600" rx="20" fill="#1C1C21"/>
+<rect x="90" y="104" width="240" height="48" rx="12" fill="#2B2B33"/>
+<rect x="90" y="168" width="370" height="72" rx="18" fill="#2B2B33"/>
+<rect x="90" y="264" width="370" height="72" rx="18" fill="#2B2B33"/>
+<rect x="90" y="360" width="370" height="72" rx="18" fill="#2B2B33"/>
+<rect x="90" y="456" width="370" height="72" rx="18" fill="#2B2B33"/>
+<rect opacity="0.65" x="496" y="168" width="374" height="360" rx="26" fill="#26262E"/>
+<path d="M534 228C534 219.163 541.163 212 550 212H816C824.837 212 832 219.163 832 228V444C832 452.837 824.837 460 816 460H550C541.163 460 534 452.837 534 444V228Z" fill="#1C1C21"/>
+<path d="M566 256H800" stroke="#ED713C" stroke-width="6" stroke-linecap="round"/>
+<path d="M566 324H720" stroke="#4B84FF" stroke-width="6" stroke-linecap="round"/>
+<path d="M566 392H760" stroke="#38E176" stroke-width="6" stroke-linecap="round"/>
+<circle cx="608" cy="256" r="14" fill="#ED713C"/>
+<circle cx="674" cy="324" r="14" fill="#4B84FF"/>
+<circle cx="712" cy="392" r="14" fill="#38E176"/>
+<rect x="566" y="432" width="180" height="12" rx="6" fill="#2B2B33"/>
+<rect x="496" y="104" width="240" height="48" rx="12" fill="#2B2B33"/>
+<rect opacity="0.5" x="90" y="552" width="370" height="72" rx="18" fill="#2B2B33"/>
+<circle cx="770" cy="108" r="12" fill="#ED713C"/>
+<circle cx="802" cy="108" r="12" fill="#fff"/>
+<circle cx="834" cy="108" r="12" fill="#38E176"/>
+<rect x="532" y="508" width="306" height="80" rx="18" fill="#2B2B33"/>
+<path d="M566 548C566 542.477 570.477 538 576 538H654C659.523 538 664 542.477 664 548C664 553.523 659.523 558 654 558H576C570.477 558 566 553.523 566 548Z" fill="#fff" fill-opacity="0.85"/>
+<rect x="566" y="576" width="170" height="12" rx="6" fill="#3B3B44"/>
+<rect x="750" y="512" width="70" height="72" rx="16" fill="#ED713C"/>
+<path d="M780 540V556" stroke="white" stroke-width="6" stroke-linecap="round"/>
+<path d="M772 548H788" stroke="white" stroke-width="6" stroke-linecap="round"/>
+<rect opacity="0.4" x="90" y="104" width="240" height="48" rx="12" fill="#ED713C"/>
+<rect opacity="0.2" x="496" y="104" width="240" height="48" rx="12" fill="#ED713C"/>
+</svg>
